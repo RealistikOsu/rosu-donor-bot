@@ -32,17 +32,15 @@ logging.basicConfig(
 class Bot(commands.Bot):
     def __init__(self, *args, **kwargs):
         super().__init__(
-            command_prefix=commands.when_mentioned_or("!"),
+            command_prefix=commands.when_mentioned,
             help_command=None,
             *args,
             **kwargs,
         )
 
 
-intents = discord.Intents.default()
-intents.presences = True
-intents.members = True
-intents.message_content = True
+# Slash commands need no intent, so only ask for the events behind the member cache.
+intents = discord.Intents(guilds=True, members=True)
 
 bot = Bot(intents=intents)
 
@@ -77,8 +75,13 @@ async def check_expired_supporters() -> None:
         return
 
     # First check for the existing expired supporters on discord server.
-    for member in rosu_supporter_role.members:
-        user = await users.fetch_one_from_discord_id(member.id)
+    members = rosu_supporter_role.members
+    linked_users = {
+        int(user["discord_id"]): user
+        for user in await users.fetch_all_from_discord_ids([m.id for m in members])
+    }
+    for member in members:
+        user = linked_users.get(member.id)
 
         if user is None:  # They are not in rosu database somehow, we will expire them.
             logging.info(
@@ -141,7 +144,7 @@ async def check_expired_supporters() -> None:
 
 
 @bot.event
-async def on_ready() -> None:
+async def setup_hook() -> None:
     state.read_database = database.Database(
         database.dsn(
             scheme=settings.READ_DB_SCHEME,
@@ -165,13 +168,20 @@ async def on_ready() -> None:
     await state.read_database.connect()
 
     await bot.tree.sync()
-    check_expired_supporters.start()
+
+
+@bot.event
+async def on_ready() -> None:
+    # Fires again on every new gateway session.
+    if not check_expired_supporters.is_running():
+        check_expired_supporters.start()
 
 
 @bot.tree.command(
     name="update",
     description="Awards you your role rewards.",
 )
+@discord.app_commands.guild_only()
 async def update(interaction: discord.Interaction) -> None:
     await interaction.response.defer(ephemeral=True)
 

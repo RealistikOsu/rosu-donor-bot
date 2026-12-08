@@ -6,6 +6,7 @@ from typing import Type
 from databases import Database as _Database
 from databases.core import Connection
 from databases.core import Transaction
+from sqlalchemy.sql import ClauseElement
 
 
 def _create_pool(
@@ -96,7 +97,7 @@ class Database:
 
     async def fetch_all(
         self,
-        query: str,
+        query: ClauseElement | str,
         values: dict | None = None,
     ) -> list[dict[str, Any]]:
         async with self.pool.connection() as connection:
